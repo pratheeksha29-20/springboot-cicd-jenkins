@@ -1,8 +1,13 @@
+
 pipeline {
     agent any
 
     options {
         skipDefaultCheckout(true)
+    }
+
+    environment {
+        DOCKERHUB_REPO = 'pratheeksha21/springboot-cicd'
     }
 
     stages {
@@ -20,17 +25,33 @@ pipeline {
 
         stage('Build Docker Image') {
             steps {
-                sh 'docker build -t springboot-cicd:${BUILD_NUMBER} .'
+                sh 'docker build -t ${DOCKERHUB_REPO}:${BUILD_NUMBER} .'
+            }
+        }
+
+        stage('Push Docker Image') {
+            steps {
+                withCredentials([usernamePassword(
+                    credentialsId: 'dockerhub-cred',
+                    usernameVariable: 'DOCKERHUB_USER',
+                    passwordVariable: 'DOCKERHUB_TOKEN'
+                )]) {
+                    sh '''
+                        echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USER" --password-stdin
+                        docker push ${DOCKERHUB_REPO}:${BUILD_NUMBER}
+                        docker logout
+                    '''
+                }
             }
         }
     }
 
     post {
         success {
-            echo 'CI Pipeline completed successfully!'
+            echo 'CI Pipeline completed and Docker image pushed successfully!'
         }
         failure {
-            echo 'CI Pipeline failed. Check console output.'
+            echo 'Pipeline failed. Check the console output.'
         }
     }
 }
