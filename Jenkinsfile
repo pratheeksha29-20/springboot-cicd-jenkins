@@ -1,9 +1,9 @@
-
 pipeline {
     agent any
 
     options {
         skipDefaultCheckout(true)
+        disableConcurrentBuilds()
     }
 
     environment {
@@ -44,11 +44,62 @@ pipeline {
                 }
             }
         }
+
+        stage('Update GitOps Repository') {
+            steps {
+                dir('gitops') {
+                    deleteDir()
+
+                    git branch: 'main',
+                        credentialsId: 'github-gitops-cred',
+                        url: 'https://github.com/pratheeksha29-20/springboot-cicd-gitops.git'
+
+                    sh '''
+                        set -e
+
+                        sed -i "s|image: .*|image: ${DOCKERHUB_REPO}:${BUILD_NUMBER}|" k8s/deployment.yaml
+
+                        git config user.name "Jenkins CI"
+                        git config user.email "jenkins@localhost"
+
+                        git add k8s/deployment.yaml
+                        git commit -m "Deploy ${DOCKERHUB_REPO}:${BUILD_NUMBER}"
+                    '''
+
+                    withCredentials([usernamePassword(
+                        credentialsId: 'github-gitops-cred',
+                        usernameVariable: 'GIT_USERNAME',
+                        passwordVariable: 'GIT_TOKEN'
+                    )]) {
+                        sh '''
+                            set +x
+
+                            cat > .git-askpass <<'ASKPASS'
+#!/bin/sh
+case "$1" in
+    *Username*) printf '%s\\n' "$GIT_USERNAME" ;;
+    *Password*) printf '%s\\n' "$GIT_TOKEN" ;;
+    *) exit 1 ;;
+esac
+ASKPASS
+
+                            chmod 700 .git-askpass
+                            trap 'rm -f .git-askpass' EXIT
+
+                            export GIT_ASKPASS="$PWD/.git-askpass"
+                            export GIT_TERMINAL_PROMPT=0
+
+                            git push origin HEAD:main
+                        '''
+                    }
+                }
+            }
+        }
     }
 
     post {
         success {
-            echo 'CI Pipeline completed and Docker image pushed successfully!'
+            echo 'CI/CD Pipeline completed! Docker image pushed and GitOps repository updated.'
         }
         failure {
             echo 'Pipeline failed. Check the console output.'
